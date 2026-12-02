@@ -44,7 +44,6 @@ class Config:
     jitter: float = 10.0            # gossip: uniform noise added to target scores
     beta: float = 1.0               # gossip: distance penalty weight
     seed: int = 0
-    record: bool = False            # optional per-tick snapshot for the demo animation
 
 
 @dataclass
@@ -56,7 +55,6 @@ class Result:
     p95_ttd: float                  # undetected events censored at (horizon - t0)
     mean_idleness: float            # time-average over nodes of (t - last true visit)
     failed_agents: int
-    trace: Optional[List[dict]] = None   # only populated when Config.record is True
 
 
 DEFAULT_FLEET = [AgentSpec("uav", 3.0, 120.0, 20), AgentSpec("uav", 3.0, 120.0, 20),
@@ -116,7 +114,6 @@ def run(net: Network, fleet: List[AgentSpec], cfg: Config) -> Result:
             a.tour_i = (a.i * n) // len(agents)
 
     ev_i = 0
-    trace: Optional[List[dict]] = [] if cfg.record else None
     for t in range(cfg.horizon):
         while ev_i < len(events) and events[ev_i][0] <= t:
             pending.setdefault(events[ev_i][1], []).append(ev_i)
@@ -131,18 +128,12 @@ def run(net: Network, fleet: List[AgentSpec], cfg: Config) -> Result:
         if cfg.policy == "gossip":
             _gossip(agents, net, cfg, rng, t)
         idle_sum += float((t - last_true).mean())
-        if cfg.record:
-            trace.append({"t": t,
-                          "pos": [a.cur for a in agents],
-                          "alive": [a.alive for a in agents],
-                          "pending": sorted(pending.keys()),
-                          "detected": sum(1 for x in ttd if x is not None)})
     det = [x for x in ttd if x is not None]
     cens = [x if x is not None else cfg.horizon - e[0] for x, e in zip(ttd, events)]
     return Result(len(events), len(det), 1 - len(det) / len(events),
                   float(np.mean(det)) if det else float("nan"),
                   float(np.percentile(cens, 95)), idle_sum / cfg.horizon,
-                  sum(1 for a in agents if not a.alive), trace)
+                  sum(1 for a in agents if not a.alive))
 
 
 def _home(net, agents, k, v):
